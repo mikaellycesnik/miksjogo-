@@ -169,5 +169,79 @@ function desenhar() {
     ctx.lineWidth = 1;
 
     ctx.save();
-    ctx.translate(carro.x + carro.largura / 2, carro.y + carro.
-      
+    ctx.translate(carro.x + carro.largura / 2, carro.y + carro.altura / 2);
+    ctx.rotate(carro.angulo);
+
+    ctx.fillStyle = "#e53935";
+    ctx.fillRect(-carro.largura / 2, -carro.altura / 2, carro.largura, carro.altura);
+
+    ctx.fillStyle = "#b71c1c";
+    ctx.fillRect(-carro.largura / 2, -carro.altura / 2 - 10, 10, 10);
+    ctx.fillRect(carro.largura / 2 - 10, -carro.altura / 2 - 10, 10, 10);
+
+    ctx.fillStyle = "#212121";
+    ctx.beginPath();
+    ctx.arc(-carro.largura / 2 + 20, carro.altura / 2, 13, 0, Math.PI * 2);
+    ctx.arc(carro.largura / 2 - 20, carro.altura / 2, 13, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#bdbdbd";
+    ctx.beginPath();
+    ctx.arc(-carro.largura / 2 + 20, carro.altura / 2, 5, 0, Math.PI * 2);
+    ctx.arc(carro.largura / 2 - 20, carro.altura / 2, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.fillStyle = "#fff9c4";
+    ctx.beginPath();
+    ctx.ellipse(ovo.x, ovo.y, ovo.raio - 3, ovo.raio, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#fbc02d";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.fillStyle = "#212121";
+    ctx.beginPath();
+    ctx.arc(ovo.x - 4, ovo.y - 3, 2, 0, Math.PI * 2);
+    ctx.arc(ovo.x + 4, ovo.y - 3, 2, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = "#212121";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    if (jogoAcabou || Math.abs(ovo.velocidadeX) > 2.2) {
+        ctx.arc(ovo.x, ovo.y + 4, 3, 0, Math.PI * 2);
+        ctx.stroke();
+    } else {
+        ctx.arc(ovo.x, ovo.y + 2, 4, 0.1 * Math.PI, 0.9 * Math.PI);
+        ctx.stroke();
+    }
+
+    if (jogoAcabou) {
+        ctx.fillStyle = "rgba(0, 0, 0, 0.7)";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = "white";
+        ctx.font = "bold 36px Arial";
+        ctx.textAlign = "center";
+        ctx.fillText("💥 O ovo quebrou!", canvas.width / 2, canvas.height / 2);
+    }
+}
+
+function loopDoJogo() {
+    atualizar();
+    desenhar();
+    requestAnimationFrame(loopDoJogo);
+}
+
+function reiniciarJogo() {
+    jogoAcabou = false;
+    distancia = 0;
+    carro.velocidade = 0;
+    carro.angulo = 0;
+    ovo.x = carro.x + 55;
+    ovo.y = carro.y - ovo.raio;
+    ovo.velocidadeX = 0;
+    ovo.velocidadeY = 0;
+}
+
+loopDoJogo();

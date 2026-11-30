@@ -1,50 +1,75 @@
-const canvas = document.getElementById("telaJogo");
-const ctx = canvas.getContext("2d");
+const container = document.getElementById("tela3D");
 const textoDistancia = document.getElementById("distancia");
+const telaGameOver = document.getElementById("telaGameOver");
 
+// 1. Configurar a Cena, Câmera e Renderizador 3D
+const cena = new THREE.Scene();
+cena.background = new THREE.Color(0x81d4fa); // Céu azul
+cena.fog = new THREE.Fog(0x81d4fa, 20, 95);  // Neblina suave no horizonte
+
+const camera = new THREE.PerspectiveCamera(50, 800 / 400, 0.1, 200);
+const renderizador = new THREE.WebGLRenderer({ antialias: true });
+renderizador.setSize(800, 400);
+renderizador.shadowMap.enabled = true; // Ativa sombras reais!
+container.appendChild(renderizador.domElement);
+
+// 2. Iluminação (Sol + Luz ambiente)
+const luzAmbiente = new THREE.AmbientLight(0xffffff, 0.6);
+cena.add(luzAmbiente);
+
+const luzSol = new THREE.DirectionalLight(0xffffff, 0.8);
+luzSol.position.set(15, 30, 20);
+luzSol.castShadow = true;
+cena.add(luzSol);
+
+// 3. Variáveis de Física do Jogo
 let jogoAcabou = false;
 let distancia = 0;
 
-let carro = {
-    x: 150,
-    y: 300,
-    largura: 110,
-    altura: 35,
+let carroDados = {
+    x: 0,
+    y: 0,
+    largura: 4.4,
+    altura: 1.2,
+    profundidade: 2.4,
     velocidade: 0,
     angulo: 0
 };
 
-let ovo = {
-    x: 205,
-    y: 280,
-    raio: 16,
+let ovoDados = {
+    posNoCarro: 0,
+    alturaDoTeto: 0,
+    raio: 0.65,
     velocidadeX: 0,
-    velocidadeY: 0
+    velocidadePulo: 0,
+    caiuFora: false,
+    xGlobal: 0,
+    yGlobal: 0
 };
 
 let teclas = {};
 window.addEventListener("keydown", (e) => teclas[e.key] = true);
 window.addEventListener("keyup", (e) => teclas[e.key] = false);
 
-// Lista com os tipos de terreno (a estrada variada!)
+// 4. Criar a Estrada 3D Variada
 const tiposDeTerreno = [
-    { tipo: "reta", largura: 350, altura: 0 },
-    { tipo: "quebraMolas", largura: 90, altura: -22 },
-    { tipo: "reta", largura: 200, altura: 0 },
-    { tipo: "morroGrande", largura: 450, altura: -95 },
-    { tipo: "buraco", largura: 160, altura: 45 },
-    { tipo: "reta", largura: 250, altura: 0 },
-    { tipo: "morroPequeno", largura: 300, altura: -45 },
-    { tipo: "quebraMolas", largura: 80, altura: -20 },
-    { tipo: "buraco", largura: 140, altura: 40 }
+    { tipo: "reta", largura: 14, altura: 0 },
+    { tipo: "quebraMolas", largura: 3.5, altura: 0.85 },
+    { tipo: "reta", largura: 8, altura: 0 },
+    { tipo: "morroGrande", largura: 18, altura: 3.6 },
+    { tipo: "buraco", largura: 6.5, altura: -1.7 },
+    { tipo: "reta", largura: 10, altura: 0 },
+    { tipo: "morroPequeno", largura: 12, altura: 1.7 },
+    { tipo: "quebraMolas", largura: 3.2, altura: 0.8 },
+    { tipo: "buraco", largura: 5.5, altura: -1.5 }
 ];
 
 let estrada = [];
 function gerarEstrada() {
     estrada = [];
-    let xAtual = 0;
-    estrada.push({ xInicio: 0, xFim: 500, tipo: "reta", altura: 0 });
-    xAtual = 500;
+    let xAtual = -20;
+    estrada.push({ xInicio: -20, xFim: 20, tipo: "reta", altura: 0 });
+    xAtual = 20;
 
     for (let i = 0; i < 60; i++) {
         let trecho = tiposDeTerreno[i % tiposDeTerreno.length];
@@ -59,189 +84,251 @@ function gerarEstrada() {
 }
 gerarEstrada();
 
-function alturaDoChao(posicaoX) {
-    let posTotal = posicaoX + distancia;
-    let baseChao = 320;
-
+function alturaDoChao(posX) {
     for (let trecho of estrada) {
-        if (posTotal >= trecho.xInicio && posTotal <= trecho.xFim) {
-            if (trecho.tipo === "reta") {
-                return baseChao;
-            }
-            let progresso = (posTotal - trecho.xInicio) / (trecho.xFim - trecho.xInicio);
+        if (posX >= trecho.xInicio && posX <= trecho.xFim) {
+            if (trecho.tipo === "reta") return 0;
+            let progresso = (posX - trecho.xInicio) / (trecho.xFim - trecho.xInicio);
             let curva = Math.sin(progresso * Math.PI);
-            return baseChao + (trecho.altura * curva);
+            return trecho.altura * curva;
         }
     }
-    return baseChao;
+    return 0;
 }
 
+// Constrói a malha 3D do chão com relevo
+const segmentosChao = 1200;
+const larguraTotalChao = 900;
+const geometriaChao = new THREE.PlaneGeometry(larguraTotalChao, 18, segmentosChao, 1);
+geometriaChao.rotateX(-Math.PI / 2);
+
+const posicoesVertices = geometriaChao.attributes.position;
+for (let i = 0; i < posicoesVertices.count; i++) {
+    let vx = posicoesVertices.getX(i) + (larguraTotalChao / 2) - 20;
+    posicoesVertices.setX(i, vx);
+    posicoesVertices.setY(i, alturaDoChao(vx));
+}
+geometriaChao.computeVertexNormals();
+
+const materialChao = new THREE.MeshStandardMaterial({ color: 0x4caf50, flatShading: true });
+const malhaChao = new THREE.Mesh(geometriaChao, materialChao);
+malhaChao.receiveShadow = true;
+cena.add(malhaChao);
+
+// 5. Árvores 3D no fundo e na frente da pista
+function criarArvore3D(x, z, escala) {
+    const grupoArvore = new THREE.Group();
+
+    const tronco = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.25, 0.35, 2, 8),
+        new THREE.MeshStandardMaterial({ color: 0x6d4c41 })
+    );
+    tronco.position.y = 1;
+    tronco.castShadow = true;
+    grupoArvore.add(tronco);
+
+    const copa = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(1.4),
+        new THREE.MeshStandardMaterial({ color: 0x2e7d32, flatShading: true })
+    );
+    copa.position.y = 2.8;
+    copa.castShadow = true;
+    grupoArvore.add(copa);
+
+    grupoArvore.position.set(x, alturaDoChao(x), z);
+    grupoArvore.scale.set(escala, escala, escala);
+    cena.add(grupoArvore);
+}
+
+for (let i = 0; i < 90; i++) {
+    let ax = i * 9 + Math.random() * 5;
+    let az = -4.5 - Math.random() * 4; // Árvores atrás da pista
+    criarArvore3D(ax, az, 0.8 + Math.random() * 0.7);
+}
+
+// 6. Construir o Carro 3D com Caçamba Fechada nas 4 Bordas
+const grupoCarro = new THREE.Group();
+cena.add(grupoCarro);
+
+const matCarro = new THREE.MeshStandardMaterial({ color: 0xe53935 });
+const matBorda = new THREE.MeshStandardMaterial({ color: 0xb71c1c });
+const matRoda = new THREE.MeshStandardMaterial({ color: 0x212121 });
+
+// Base do carro
+const corpo = new THREE.Mesh(new THREE.BoxGeometry(carroDados.largura, carroDados.altura, carroDados.profundidade), matCarro);
+corpo.castShadow = true;
+grupoCarro.add(corpo);
+
+// 4 Bordas da caçamba (esquerda, direita, fundo e frente)
+const alturaBorda3D = 0.55;
+const bordaEsq = new THREE.Mesh(new THREE.BoxGeometry(0.35, alturaBorda3D, carroDados.profundidade), matBorda);
+bordaEsq.position.set(-carroDados.largura / 2 + 0.175, carroDados.altura / 2 + alturaBorda3D / 2, 0);
+grupoCarro.add(bordaEsq);
+
+const bordaDir = new THREE.Mesh(new THREE.BoxGeometry(0.35, alturaBorda3D, carroDados.profundidade), matBorda);
+bordaDir.position.set(carroDados.largura / 2 - 0.175, carroDados.altura / 2 + alturaBorda3D / 2, 0);
+grupoCarro.add(bordaDir);
+
+const bordaFundo = new THREE.Mesh(new THREE.BoxGeometry(carroDados.largura, alturaBorda3D, 0.25), matBorda);
+bordaFundo.position.set(0, carroDados.altura / 2 + alturaBorda3D / 2, -carroDados.profundidade / 2 + 0.125);
+grupoCarro.add(bordaFundo);
+
+const bordaFrente = new THREE.Mesh(new THREE.BoxGeometry(carroDados.largura, alturaBorda3D, 0.25), matBorda);
+bordaFrente.position.set(0, carroDados.altura / 2 + alturaBorda3D / 2, carroDados.profundidade / 2 - 0.125);
+grupoCarro.add(bordaFrente);
+
+// 4 Rodas 3D
+const geoRoda = new THREE.CylinderGeometry(0.55, 0.55, 0.4, 16);
+geoRoda.rotateX(Math.PI / 2);
+const posRodas = [
+    [-1.4, -0.6, 1.2], [1.4, -0.6, 1.2],
+    [-1.4, -0.6, -1.2], [1.4, -0.6, -1.2]
+];
+posRodas.forEach(p => {
+    const roda = new THREE.Mesh(geoRoda, matRoda);
+    roda.position.set(p[0], p[1], p[2]);
+    roda.castShadow = true;
+    grupoCarro.add(roda);
+});
+
+// 7. Construir o Ovo 3D com Rostinho
+const grupoOvo = new THREE.Group();
+cena.add(grupoOvo);
+
+const geoOvo = new THREE.SphereGeometry(ovoDados.raio, 20, 20);
+geoOvo.scale(0.85, 1.15, 0.85); // Formato oval
+const matOvo = new THREE.MeshStandardMaterial({ color: 0xfff9c4 });
+const malhaOvo = new THREE.Mesh(geoOvo, matOvo);
+malhaOvo.castShadow = true;
+grupoOvo.add(malhaOvo);
+
+// Olhinhos 3D voltados para a câmera
+const matOlho = new THREE.MeshBasicMaterial({ color: 0x212121 });
+const olhoEsq = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), matOlho);
+olhoEsq.position.set(-0.16, 0.1, 0.52);
+grupoOvo.add(olhoEsq);
+
+const olhoDir = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), matOlho);
+olhoDir.position.set(0.16, 0.1, 0.52);
+grupoOvo.add(olhoDir);
+
+// 8. Loop de Física e Atualização
 function atualizar() {
     if (jogoAcabou) return;
 
-    if (teclas["ArrowRight"]) {
-        carro.velocidade += 0.35;
-    } else if (teclas["ArrowLeft"]) {
-        carro.velocidade -= 0.35;
-    } else {
-        carro.velocidade *= 0.95;
-    }
+    if (teclas["ArrowRight"]) carroDados.velocidade += 0.014;
+    else if (teclas["ArrowLeft"]) carroDados.velocidade -= 0.014;
+    else carroDados.velocidade *= 0.95;
 
-    if (carro.velocidade > 9) carro.velocidade = 9;
-    if (carro.velocidade < -5) carro.velocidade = -5;
+    if (carroDados.velocidade > 0.36) carroDados.velocidade = 0.36;
+    if (carroDados.velocidade < -0.2) carroDados.velocidade = -0.2;
 
-    distancia += carro.velocidade;
-    if (distancia < 0) distancia = 0;
-    textoDistancia.innerText = Math.floor(distancia / 10);
+    carroDados.x += carroDados.velocidade;
+    if (carroDados.x < 0) carroDados.x = 0;
 
-    let rodaTrasX = carro.x + 20;
-    let rodaFrenteX = carro.x + carro.largura - 20;
+    distancia = carroDados.x * 2.5;
+    textoDistancia.innerText = Math.floor(distancia);
+
+    // Inclinação do carro nas rampas
+    let rodaTrasX = carroDados.x - 1.4;
+    let rodaFrenteX = carroDados.x + 1.4;
     let rodaTrasY = alturaDoChao(rodaTrasX);
     let rodaFrenteY = alturaDoChao(rodaFrenteX);
 
-    carro.y = (rodaTrasY + rodaFrenteY) / 2 - carro.altura;
-    carro.angulo = Math.atan2(rodaFrenteY - rodaTrasY, rodaFrenteX - rodaTrasX);
+    carroDados.y = (rodaTrasY + rodaFrenteY) / 2 + 1.15;
+    let anguloAnterior = carroDados.angulo;
+    carroDados.angulo = Math.atan2(rodaFrenteY - rodaTrasY, rodaFrenteX - rodaTrasX);
 
-    let forcaDaRampa = Math.sin(carro.angulo) * 0.45;
-    ovo.velocidadeX += forcaDaRampa - (carro.velocidade * 0.035);
-    ovo.velocidadeX *= 0.93;
-    ovo.x += ovo.velocidadeX;
+    grupoCarro.position.set(carroDados.x, carroDados.y, 0);
+    grupoCarro.rotation.z = carroDados.angulo;
 
-    let limiteEsquerdo = carro.x + 12;
-    let limiteDireito = carro.x + carro.largura - 12;
+    // Sacudida nos quebra-molas faz o ovo pular
+    let sacudida = Math.abs(carroDados.angulo - anguloAnterior);
+    if (sacudida > 0.045 && ovoDados.alturaDoTeto === 0 && Math.abs(carroDados.velocidade) > 0.16) {
+        ovoDados.velocidadePulo = sacudida * 2.2;
+    }
 
-    if (ovo.y >= carro.y - ovo.raio - 5 && ovo.y <= carro.y + 10) {
-        if (ovo.x - ovo.raio < limiteEsquerdo && ovo.x > carro.x - 5) {
-            if (Math.abs(ovo.velocidadeX) > 3.2) {
-                ovo.velocidadeY = -4;
-            } else {
-                ovo.x = limiteEsquerdo + ovo.raio;
-                ovo.velocidadeX *= -0.4;
+    // Física do Ovo dentro da caçamba
+    if (!ovoDados.caiuFora) {
+        let forcaDaRampa = -Math.sin(carroDados.angulo) * 0.018;
+        ovoDados.velocidadeX += forcaDaRampa - (carroDados.velocidade * 0.032);
+        ovoDados.velocidadeX *= 0.93;
+        ovoDados.posNoCarro += ovoDados.velocidadeX;
+
+        if (ovoDados.alturaDoTeto > 0 || ovoDados.velocidadePulo > 0) {
+            ovoDados.alturaDoTeto += ovoDados.velocidadePulo;
+            ovoDados.velocidadePulo -= 0.018;
+            if (ovoDados.alturaDoTeto <= 0) {
+                ovoDados.alturaDoTeto = 0;
+                ovoDados.velocidadePulo = 0;
             }
         }
-        if (ovo.x + ovo.raio > limiteDireito && ovo.x < carro.x + carro.largura + 5) {
-            if (Math.abs(ovo.velocidadeX) > 3.2) {
-                ovo.velocidadeY = -4;
+
+        let limiteBorda = (carroDados.largura / 2) - 0.35 - (ovoDados.raio * 0.85);
+
+        // Borda direita
+        if (ovoDados.posNoCarro > limiteBorda) {
+            if (ovoDados.alturaDoTeto > alturaBorda3D) {
+                if (ovoDados.posNoCarro > carroDados.largura / 2) ovoDados.caiuFora = true;
             } else {
-                ovo.x = limiteDireito - ovo.raio;
-                ovo.velocidadeX *= -0.4;
+                ovoDados.posNoCarro = limiteBorda;
+                if (Math.abs(ovoDados.velocidadeX) > 0.11) ovoDados.velocidadePulo = Math.abs(ovoDados.velocidadeX) * 1.3;
+                ovoDados.velocidadeX *= -0.45;
             }
+        }
+
+        // Borda esquerda
+        if (ovoDados.posNoCarro < -limiteBorda) {
+            if (ovoDados.alturaDoTeto > alturaBorda3D) {
+                if (ovoDados.posNoCarro < -carroDados.largura / 2) ovoDados.caiuFora = true;
+            } else {
+                ovoDados.posNoCarro = -limiteBorda;
+                if (Math.abs(ovoDados.velocidadeX) > 0.11) ovoDados.velocidadePulo = Math.abs(ovoDados.velocidadeX) * 1.3;
+                ovoDados.velocidadeX *= -0.45;
+            }
+        }
+
+        let distY = (carroDados.altura / 2) + (ovoDados.raio * 1.15) + ovoDados.alturaDoTeto;
+        ovoDados.xGlobal = carroDados.x + (ovoDados.posNoCarro * Math.cos(carroDados.angulo)) - (distY * Math.sin(carroDados.angulo));
+        ovoDados.yGlobal = carroDados.y + (ovoDados.posNoCarro * Math.sin(carroDados.angulo)) + (distY * Math.cos(carroDados.angulo));
+
+        grupoOvo.position.set(ovoDados.xGlobal, ovoDados.yGlobal, 0);
+        grupoOvo.rotation.z = carroDados.angulo;
+    } else {
+        ovoDados.xGlobal += ovoDados.velocidadeX;
+        ovoDados.velocidadePulo -= 0.02;
+        ovoDados.yGlobal += ovoDados.velocidadePulo;
+        grupoOvo.position.set(ovoDados.xGlobal, ovoDados.yGlobal, 0);
+        grupoOvo.rotation.z -= 0.08;
+
+        if (ovoDados.yGlobal - ovoDados.raio <= alturaDoChao(ovoDados.xGlobal)) {
+            jogoAcabou = true;
+            telaGameOver.style.display = "flex";
         }
     }
 
-    let emCimaDoCarro = ovo.x > carro.x && ovo.x < carro.x + carro.largura && ovo.y <= carro.y;
-
-    if (emCimaDoCarro && ovo.velocidadeY >= 0) {
-        let deslocamentoDoCentro = ovo.x - (carro.x + carro.largura / 2);
-        let alturaInclinada = carro.y + Math.sin(carro.angulo) * deslocamentoDoCentro;
-        ovo.y = alturaInclinada - ovo.raio;
-        ovo.velocidadeY = 0;
-    } else {
-        ovo.velocidadeY += 0.5;
-        ovo.y += ovo.velocidadeY;
-    }
-
-    if (ovo.y + ovo.raio >= alturaDoChao(ovo.x)) {
-        jogoAcabou = true;
-    }
+    // Câmera acompanha o carro com um ângulo 3D suave
+    camera.position.set(carroDados.x + 2, carroDados.y + 4.5, 13.5);
+    camera.lookAt(carroDados.x + 2, carroDados.y + 1, 0);
 }
 
-function desenhar() {
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-    ctx.fillStyle = "#4caf50";
-    ctx.beginPath();
-    ctx.moveTo(0, canvas.height);
-    for (let x = 0; x <= canvas.width; x += 5) {
-        ctx.lineTo(x, alturaDoChao(x));
-    }
-    ctx.lineTo(canvas.width, canvas.height);
-    ctx.fill();
-
-    ctx.strokeStyle = "#2e7d32";
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    for (let x = 0; x <= canvas.width; x += 5) {
-        if (x === 0) ctx.moveTo(x, alturaDoChao(x));
-        else ctx.lineTo(x, alturaDoChao(x));
-    }
-    ctx.stroke();
-    ctx.lineWidth = 1;
-
-    ctx.save();
-    ctx.translate(carro.x + carro.largura / 2, carro.y + carro.altura / 2);
-    ctx.rotate(carro.angulo);
-
-    ctx.fillStyle = "#e53935";
-    ctx.fillRect(-carro.largura / 2, -carro.altura / 2, carro.largura, carro.altura);
-
-    ctx.fillStyle = "#b71c1c";
-    ctx.fillRect(-carro.largura / 2, -carro.altura / 2 - 10, 10, 10);
-    ctx.fillRect(carro.largura / 2 - 10, -carro.altura / 2 - 10, 10, 10);
-
-    ctx.fillStyle = "#212121";
-    ctx.beginPath();
-    ctx.arc(-carro.largura / 2 + 20, carro.altura / 2, 13, 0, Math.PI * 2);
-    ctx.arc(carro.largura / 2 - 20, carro.altura / 2, 13, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = "#bdbdbd";
-    ctx.beginPath();
-    ctx.arc(-carro.largura / 2 + 20, carro.altura / 2, 5, 0, Math.PI * 2);
-    ctx.arc(carro.largura / 2 - 20, carro.altura / 2, 5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-
-    ctx.fillStyle = "#fff9c4";
-    ctx.beginPath();
-    ctx.ellipse(ovo.x, ovo.y, ovo.raio - 3, ovo.raio, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = "#fbc02d";
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    ctx.fillStyle = "#212121";
-    ctx.beginPath();
-    ctx.arc(ovo.x - 4, ovo.y - 3, 2, 0, Math.PI * 2);
-    ctx.arc(ovo.x + 4, ovo.y - 3, 2, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.strokeStyle = "#212121";
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    if (jogoAcabou || Math.abs(ovo.velocidadeX) > 2.2) {
-        ctx.arc(ovo.x, ovo.y + 4, 3, 0, Math.PI * 2);
-        ctx.stroke();
-    } else {
-        ctx.arc(ovo.x, ovo.y + 2, 4, 0.1 * Math.PI, 0.9 * Math.PI);
-        ctx.stroke();
-    }
-
-    if (jogoAcabou) {
-        ctx.fillStyle = "rgba(0, 0, 0, 0.7)";
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.fillStyle = "white";
-        ctx.font = "bold 36px Arial";
-        ctx.textAlign = "center";
-        ctx.fillText("💥 O ovo quebrou!", canvas.width / 2, canvas.height / 2);
-    }
-}
-
-function loopDoJogo() {
+function animar() {
     atualizar();
-    desenhar();
-    requestAnimationFrame(loopDoJogo);
+    renderizador.render(cena, camera);
+    requestAnimationFrame(animar);
 }
 
 function reiniciarJogo() {
     jogoAcabou = false;
-    distancia = 0;
-    carro.velocidade = 0;
-    carro.angulo = 0;
-    ovo.x = carro.x + 55;
-    ovo.y = carro.y - ovo.raio;
-    ovo.velocidadeX = 0;
-    ovo.velocidadeY = 0;
+    telaGameOver.style.display = "none";
+    carroDados.x = 0;
+    carroDados.velocidade = 0;
+    carroDados.angulo = 0;
+    ovoDados.posNoCarro = 0;
+    ovoDados.alturaDoTeto = 0;
+    ovoDados.velocidadeX = 0;
+    ovoDados.velocidadePulo = 0;
+    ovoDados.caiuFora = false;
 }
 
-loopDoJogo();
+animar();

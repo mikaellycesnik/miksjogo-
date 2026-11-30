@@ -11,7 +11,7 @@ let carro = {
     largura: 110,
     altura: 35,
     velocidade: 0,
-    angulo: 0 // Inclinação do carro nas subidas e descidas
+    angulo: 0
 };
 
 let ovo = {
@@ -39,17 +39,14 @@ const tiposDeTerreno = [
     { tipo: "buraco", largura: 140, altura: 40 }
 ];
 
-// Monta uma estrada longa juntando vários trechos variados
 let estrada = [];
 function gerarEstrada() {
     estrada = [];
     let xAtual = 0;
-    // Começa com uma reta segura para o carro arrancar
     estrada.push({ xInicio: 0, xFim: 500, tipo: "reta", altura: 0 });
     xAtual = 500;
 
     for (let i = 0; i < 60; i++) {
-        // Escolhe um obstáculo variado da lista
         let trecho = tiposDeTerreno[i % tiposDeTerreno.length];
         estrada.push({
             xInicio: xAtual,
@@ -62,7 +59,6 @@ function gerarEstrada() {
 }
 gerarEstrada();
 
-// Descobre a altura exata do chão em qualquer ponto da pista
 function alturaDoChao(posicaoX) {
     let posTotal = posicaoX + distancia;
     let baseChao = 320;
@@ -72,7 +68,6 @@ function alturaDoChao(posicaoX) {
             if (trecho.tipo === "reta") {
                 return baseChao;
             }
-            // Calcula o formato suave da curva (morro, buraco ou quebra-molas)
             let progresso = (posTotal - trecho.xInicio) / (trecho.xFim - trecho.xInicio);
             let curva = Math.sin(progresso * Math.PI);
             return baseChao + (trecho.altura * curva);
@@ -84,7 +79,6 @@ function alturaDoChao(posicaoX) {
 function atualizar() {
     if (jogoAcabou) return;
 
-    // 1. Acelerar e frear
     if (teclas["ArrowRight"]) {
         carro.velocidade += 0.35;
     } else if (teclas["ArrowLeft"]) {
@@ -100,39 +94,80 @@ function atualizar() {
     if (distancia < 0) distancia = 0;
     textoDistancia.innerText = Math.floor(distancia / 10);
 
-    // 2. Calcula a altura das duas rodas para inclinar o carro
     let rodaTrasX = carro.x + 20;
     let rodaFrenteX = carro.x + carro.largura - 20;
     let rodaTrasY = alturaDoChao(rodaTrasX);
     let rodaFrenteY = alturaDoChao(rodaFrenteX);
 
-    // O meio do carro fica entre as duas rodas
     carro.y = (rodaTrasY + rodaFrenteY) / 2 - carro.altura;
-    // Calcula o ângulo de inclinação do carro
     carro.angulo = Math.atan2(rodaFrenteY - rodaTrasY, rodaFrenteX - rodaTrasX);
 
-    // 3. Física do Ovo (Inércia + Inclinação do carro!)
-    // Se o carro empina para cima, o ovo escorrega para trás por causa da gravidade
     let forcaDaRampa = Math.sin(carro.angulo) * 0.45;
     ovo.velocidadeX += forcaDaRampa - (carro.velocidade * 0.035);
     ovo.velocidadeX *= 0.93;
     ovo.x += ovo.velocidadeX;
 
-    // Verifica se o ovo bateu nas pequenas bordas do carro
     let limiteEsquerdo = carro.x + 12;
     let limiteDireito = carro.x + carro.largura - 12;
 
     if (ovo.y >= carro.y - ovo.raio - 5 && ovo.y <= carro.y + 10) {
-        // Se bater na borda de trás
         if (ovo.x - ovo.raio < limiteEsquerdo && ovo.x > carro.x - 5) {
             if (Math.abs(ovo.velocidadeX) > 3.2) {
-                // Bateu forte demais! Pula por cima da borda
                 ovo.velocidadeY = -4;
             } else {
-                // A borda segurou o ovo!
                 ovo.x = limiteEsquerdo + ovo.raio;
                 ovo.velocidadeX *= -0.4;
             }
         }
-        // Se bater na borda da frente
-        if (ovo.x + ovo.raio > limiteDireito && ovo.x < carro.x
+        if (ovo.x + ovo.raio > limiteDireito && ovo.x < carro.x + carro.largura + 5) {
+            if (Math.abs(ovo.velocidadeX) > 3.2) {
+                ovo.velocidadeY = -4;
+            } else {
+                ovo.x = limiteDireito - ovo.raio;
+                ovo.velocidadeX *= -0.4;
+            }
+        }
+    }
+
+    let emCimaDoCarro = ovo.x > carro.x && ovo.x < carro.x + carro.largura && ovo.y <= carro.y;
+
+    if (emCimaDoCarro && ovo.velocidadeY >= 0) {
+        let deslocamentoDoCentro = ovo.x - (carro.x + carro.largura / 2);
+        let alturaInclinada = carro.y + Math.sin(carro.angulo) * deslocamentoDoCentro;
+        ovo.y = alturaInclinada - ovo.raio;
+        ovo.velocidadeY = 0;
+    } else {
+        ovo.velocidadeY += 0.5;
+        ovo.y += ovo.velocidadeY;
+    }
+
+    if (ovo.y + ovo.raio >= alturaDoChao(ovo.x)) {
+        jogoAcabou = true;
+    }
+}
+
+function desenhar() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = "#4caf50";
+    ctx.beginPath();
+    ctx.moveTo(0, canvas.height);
+    for (let x = 0; x <= canvas.width; x += 5) {
+        ctx.lineTo(x, alturaDoChao(x));
+    }
+    ctx.lineTo(canvas.width, canvas.height);
+    ctx.fill();
+
+    ctx.strokeStyle = "#2e7d32";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    for (let x = 0; x <= canvas.width; x += 5) {
+        if (x === 0) ctx.moveTo(x, alturaDoChao(x));
+        else ctx.lineTo(x, alturaDoChao(x));
+    }
+    ctx.stroke();
+    ctx.lineWidth = 1;
+
+    ctx.save();
+    ctx.translate(carro.x + carro.largura / 2, carro.y + carro.
+      

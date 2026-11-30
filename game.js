@@ -1,147 +1,138 @@
 const canvas = document.getElementById("telaJogo");
-const ctx = canvas.getContext("2d"); // Nosso "pincel" para desenhar
+const ctx = canvas.getContext("2d");
 const textoDistancia = document.getElementById("distancia");
 
-// Configurações iniciais (nossas caixinhas de informação)
 let jogoAcabou = false;
 let distancia = 0;
 
 let carro = {
     x: 150,
     y: 300,
-    largura: 100,
-    altura: 40,
-    velocidade: 0
+    largura: 110,
+    altura: 35,
+    velocidade: 0,
+    angulo: 0 // Inclinação do carro nas subidas e descidas
 };
 
 let ovo = {
-    x: 200,
+    x: 205,
     y: 280,
-    raio: 15,
+    raio: 16,
     velocidadeX: 0,
     velocidadeY: 0
 };
 
-// Guarda quais teclas estão apertadas no momento
 let teclas = {};
 window.addEventListener("keydown", (e) => teclas[e.key] = true);
 window.addEventListener("keyup", (e) => teclas[e.key] = false);
 
-// Função que calcula a altura das lombadas (obstáculos) no chão
+// Lista com os tipos de terreno (a estrada variada!)
+const tiposDeTerreno = [
+    { tipo: "reta", largura: 350, altura: 0 },
+    { tipo: "quebraMolas", largura: 90, altura: -22 },
+    { tipo: "reta", largura: 200, altura: 0 },
+    { tipo: "morroGrande", largura: 450, altura: -95 },
+    { tipo: "buraco", largura: 160, altura: 45 },
+    { tipo: "reta", largura: 250, altura: 0 },
+    { tipo: "morroPequeno", largura: 300, altura: -45 },
+    { tipo: "quebraMolas", largura: 80, altura: -20 },
+    { tipo: "buraco", largura: 140, altura: 40 }
+];
+
+// Monta uma estrada longa juntando vários trechos variados
+let estrada = [];
+function gerarEstrada() {
+    estrada = [];
+    let xAtual = 0;
+    // Começa com uma reta segura para o carro arrancar
+    estrada.push({ xInicio: 0, xFim: 500, tipo: "reta", altura: 0 });
+    xAtual = 500;
+
+    for (let i = 0; i < 60; i++) {
+        // Escolhe um obstáculo variado da lista
+        let trecho = tiposDeTerreno[i % tiposDeTerreno.length];
+        estrada.push({
+            xInicio: xAtual,
+            xFim: xAtual + trecho.largura,
+            tipo: trecho.tipo,
+            altura: trecho.altura
+        });
+        xAtual += trecho.largura;
+    }
+}
+gerarEstrada();
+
+// Descobre a altura exata do chão em qualquer ponto da pista
 function alturaDoChao(posicaoX) {
-    // Cria ondas suaves usando matemática (seno) para parecerem morros
-    let morro = Math.sin((posicaoX + distancia) * 0.015) * 35;
-    return 330 + morro;
+    let posTotal = posicaoX + distancia;
+    let baseChao = 320;
+
+    for (let trecho of estrada) {
+        if (posTotal >= trecho.xInicio && posTotal <= trecho.xFim) {
+            if (trecho.tipo === "reta") {
+                return baseChao;
+            }
+            // Calcula o formato suave da curva (morro, buraco ou quebra-molas)
+            let progresso = (posTotal - trecho.xInicio) / (trecho.xFim - trecho.xInicio);
+            let curva = Math.sin(progresso * Math.PI);
+            return baseChao + (trecho.altura * curva);
+        }
+    }
+    return baseChao;
 }
 
 function atualizar() {
     if (jogoAcabou) return;
 
-    // 1. Controlar a velocidade do carro com as setas
+    // 1. Acelerar e frear
     if (teclas["ArrowRight"]) {
-        carro.velocidade += 0.3; // Acelera
+        carro.velocidade += 0.35;
     } else if (teclas["ArrowLeft"]) {
-        carro.velocidade -= 0.3; // Freia ou dá ré
+        carro.velocidade -= 0.35;
     } else {
-        carro.velocidade *= 0.95; // Atrito: o carro vai parando aos poucos
+        carro.velocidade *= 0.95;
     }
 
-    // Limita a velocidade máxima
-    if (carro.velocidade > 8) carro.velocidade = 8;
+    if (carro.velocidade > 9) carro.velocidade = 9;
     if (carro.velocidade < -5) carro.velocidade = -5;
 
-    // Faz o cenário andar e soma a distância
     distancia += carro.velocidade;
     if (distancia < 0) distancia = 0;
     textoDistancia.innerText = Math.floor(distancia / 10);
 
-    // 2. Posiciona o carro em cima do morro
-    carro.y = alturaDoChao(carro.x + carro.largura / 2) - carro.altura;
+    // 2. Calcula a altura das duas rodas para inclinar o carro
+    let rodaTrasX = carro.x + 20;
+    let rodaFrenteX = carro.x + carro.largura - 20;
+    let rodaTrasY = alturaDoChao(rodaTrasX);
+    let rodaFrenteY = alturaDoChao(rodaFrenteX);
 
-    // 3. Física do Ovo (Inércia e Gravidade)
-    // Se o carro acelera, o ovo tende a ficar para trás!
-    ovo.velocidadeX -= carro.velocidade * 0.04;
-    ovo.velocidadeX *= 0.92; // Atrito da caçamba do carro
+    // O meio do carro fica entre as duas rodas
+    carro.y = (rodaTrasY + rodaFrenteY) / 2 - carro.altura;
+    // Calcula o ângulo de inclinação do carro
+    carro.angulo = Math.atan2(rodaFrenteY - rodaTrasY, rodaFrenteX - rodaTrasX);
+
+    // 3. Física do Ovo (Inércia + Inclinação do carro!)
+    // Se o carro empina para cima, o ovo escorrega para trás por causa da gravidade
+    let forcaDaRampa = Math.sin(carro.angulo) * 0.45;
+    ovo.velocidadeX += forcaDaRampa - (carro.velocidade * 0.035);
+    ovo.velocidadeX *= 0.93;
     ovo.x += ovo.velocidadeX;
 
-    // Mantém o ovo apoiado na caçamba do carro enquanto estiver dentro dela
-    let dentroDoCarro = ovo.x > carro.x && ovo.x < carro.x + carro.largura;
+    // Verifica se o ovo bateu nas pequenas bordas do carro
+    let limiteEsquerdo = carro.x + 12;
+    let limiteDireito = carro.x + carro.largura - 12;
 
-    if (dentroDoCarro) {
-        ovo.y = carro.y - ovo.raio;
-        ovo.velocidadeY = 0;
-    } else {
-        // Se saiu do carro, a gravidade puxa o ovo para baixo!
-        ovo.velocidadeY += 0.5;
-        ovo.y += ovo.velocidadeY;
-    }
-
-    // 4. Verifica se o ovo bateu no chão (Game Over)
-    if (ovo.y + ovo.raio >= alturaDoChao(ovo.x)) {
-        jogoAcabou = true;
-    }
-}
-
-function desenhar() {
-    // Limpa a tela antes de desenhar o próximo quadro
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-    // Desenha o chão com obstáculos (morros)
-    ctx.fillStyle = "#4caf50"; // Verde grama
-    ctx.beginPath();
-    ctx.moveTo(0, canvas.height);
-    for (let x = 0; x <= canvas.width; x += 10) {
-        ctx.lineTo(x, alturaDoChao(x));
-    }
-    ctx.lineTo(canvas.width, canvas.height);
-    ctx.fill();
-
-    // Desenha o Carro (retângulo vermelho)
-    ctx.fillStyle = "#e53935";
-    ctx.fillRect(carro.x, carro.y, carro.largura, carro.altura);
-
-    // Desenha as duas rodas do carro
-    ctx.fillStyle = "#212121";
-    ctx.beginPath();
-    ctx.arc(carro.x + 20, carro.y + carro.altura, 12, 0, Math.PI * 2);
-    ctx.arc(carro.x + carro.largura - 20, carro.y + carro.altura, 12, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Desenha o Ovo (círculo branco/amarelado)
-    ctx.fillStyle = "#fff9c4";
-    ctx.beginPath();
-    ctx.ellipse(ovo.x, ovo.y, ovo.raio - 3, ovo.raio, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = "#fbc02d";
-    ctx.stroke();
-
-    // Mensagem de fim de jogo
-    if (jogoAcabou) {
-        ctx.fillStyle = "rgba(0, 0, 0, 0.7)";
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.fillStyle = "white";
-        ctx.font = "bold 36px Arial";
-        ctx.textAlign = "center";
-        ctx.fillText("💥 O ovo quebrou!", canvas.width / 2, canvas.height / 2);
-    }
-}
-
-// Loop principal: repete atualizar e desenhar sem parar
-function loopDoJogo() {
-    atualizar();
-    desenhar();
-    requestAnimationFrame(loopDoJogo);
-}
-
-function reiniciarJogo() {
-    jogoAcabou = false;
-    distancia = 0;
-    carro.velocidade = 0;
-    ovo.x = carro.x + 50;
-    ovo.y = carro.y - ovo.raio;
-    ovo.velocidadeX = 0;
-    ovo.velocidadeY = 0;
-}
-
-// Inicia o jogo!
-loopDoJogo();
+    if (ovo.y >= carro.y - ovo.raio - 5 && ovo.y <= carro.y + 10) {
+        // Se bater na borda de trás
+        if (ovo.x - ovo.raio < limiteEsquerdo && ovo.x > carro.x - 5) {
+            if (Math.abs(ovo.velocidadeX) > 3.2) {
+                // Bateu forte demais! Pula por cima da borda
+                ovo.velocidadeY = -4;
+            } else {
+                // A borda segurou o ovo!
+                ovo.x = limiteEsquerdo + ovo.raio;
+                ovo.velocidadeX *= -0.4;
+            }
+        }
+        // Se bater na borda da frente
+        if (ovo.x + ovo.raio > limiteDireito && ovo.x < carro.x
